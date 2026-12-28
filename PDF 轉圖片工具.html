@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF 轉圖片工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .drop-zone {
+            transition: all 0.3s ease;
+            border: 2px dashed #cbd5e1;
+        }
+
+        .drop-zone.drag-over {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+            transform: scale(1.01);
+        }
+
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3498db;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .image-card {
+            transition: transform 0.2s ease;
+        }
+
+        .image-card:hover {
+            transform: translateY(-4px);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+    <div class="max-w-5xl mx-auto">
+        <!-- 標題區域 -->
+        <header class="mb-10 text-center">
+            <h1 class="text-4xl font-extrabold text-slate-800 mb-2">PDF 轉圖片工具</h1>
+            <p class="text-slate-500">快速、安全、完全在您的瀏覽器中完成轉換</p>
+        </header>
+
+        <!-- 主要操作區 -->
+        <div class="bg-white rounded-2xl shadow-xl p-6 mb-8">
+            <!-- 檔案上傳區 -->
+            <div id="dropZone" class="drop-zone rounded-xl p-10 text-center cursor-pointer mb-6">
+                <input type="file" id="fileInput" class="hidden" accept="application/pdf">
+                <div id="uploadPrompt">
+                    <svg class="mx-auto h-12 w-12 text-slate-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                    </svg>
+                    <p class="text-lg font-medium text-slate-700">點擊或拖放 PDF 檔案至此</p>
+                    <p class="text-sm text-slate-400 mt-1">支援所有的 PDF 文件</p>
+                </div>
+                <div id="fileInfo" class="hidden">
+                    <p class="text-blue-600 font-semibold text-lg" id="fileNameDisplay"></p>
+                    <button id="resetBtn" class="mt-2 text-sm text-red-500 hover:text-red-700 underline">更換檔案</button>
+                </div>
+            </div>
+
+            <!-- 控制選項 -->
+            <div class="flex flex-wrap items-center justify-between gap-4 border-t pt-6">
+                <div class="flex items-center gap-4">
+                    <label class="text-sm font-medium text-slate-700">解析度 (Scale):</label>
+                    <select id="scaleSelect" class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                        <option value="1">標準 (1x)</option>
+                        <option value="1.5">清晰 (1.5x)</option>
+                        <option value="2" selected>高畫質 (2x)</option>
+                        <option value="3">超高畫質 (3x)</option>
+                    </select>
+                </div>
+                
+                <div class="flex gap-3">
+                    <button id="convertBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-semibold shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2">
+                        <span>開始轉換</span>
+                    </button>
+                    <button id="downloadAllBtn" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded-lg font-semibold shadow-md transition-all flex items-center gap-2">
+                        <span>下載全部</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 狀態顯示 -->
+        <div id="statusMessage" class="hidden mb-6 p-4 rounded-lg text-center font-medium"></div>
+
+        <!-- 進度條 -->
+        <div id="progressContainer" class="hidden mb-8">
+            <div class="flex justify-between mb-1">
+                <span class="text-sm font-medium text-blue-700" id="progressText">處理中...</span>
+                <span class="text-sm font-medium text-blue-700" id="progressPercent">0%</span>
+            </div>
+            <div class="w-full bg-slate-200 rounded-full h-2.5">
+                <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- 結果顯示區 -->
+        <div id="resultsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <!-- 圖片將動態插入在此 -->
+        </div>
+    </div>
+
+    <!-- 訊息提示組件 -->
+    <div id="toast" class="fixed bottom-5 right-5 transform translate-y-20 opacity-0 transition-all duration-300 bg-slate-800 text-white px-6 py-3 rounded-xl shadow-2xl flex items-center gap-3">
+        <span id="toastMessage"></span>
+    </div>
+
+    <script>
+        // 設定 PDF.js worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('dropZone');
+        const convertBtn = document.getElementById('convertBtn');
+        const downloadAllBtn = document.getElementById('downloadAllBtn');
+        const resultsGrid = document.getElementById('resultsGrid');
+        const fileNameDisplay = document.getElementById('fileNameDisplay');
+        const uploadPrompt = document.getElementById('uploadPrompt');
+        const fileInfo = document.getElementById('fileInfo');
+        const resetBtn = document.getElementById('resetBtn');
+        const progressBar = document.getElementById('progressBar');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressContainer = document.getElementById('progressContainer');
+        const scaleSelect = document.getElementById('scaleSelect');
+
+        let selectedFile = null;
+        let generatedImages = [];
+
+        // --- 拖放邏輯 ---
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+            if (e.dataTransfer.files.length > 0) {
+                handleFileSelect(e.dataTransfer.files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        function handleFileSelect(file) {
+            if (file.type !== 'application/pdf') {
+                showToast('請上傳 PDF 格式的檔案！', 'error');
+                return;
+            }
+            selectedFile = file;
+            fileNameDisplay.textContent = file.name;
+            uploadPrompt.classList.add('hidden');
+            fileInfo.classList.remove('hidden');
+            resultsGrid.innerHTML = '';
+            downloadAllBtn.classList.add('hidden');
+            progressContainer.classList.add('hidden');
+        }
+
+        resetBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectedFile = null;
+            fileInput.value = '';
+            uploadPrompt.classList.remove('hidden');
+            fileInfo.classList.add('hidden');
+            resultsGrid.innerHTML = '';
+            downloadAllBtn.classList.add('hidden');
+        });
+
+        // --- 轉換邏輯 ---
+        convertBtn.addEventListener('click', async () => {
+            if (!selectedFile) {
+                showToast('請先選擇 PDF 檔案', 'warning');
+                return;
+            }
+
+            try {
+                convertBtn.disabled = true;
+                resultsGrid.innerHTML = '';
+                generatedImages = [];
+                progressContainer.classList.remove('hidden');
+                downloadAllBtn.classList.add('hidden');
+
+                const fileReader = new FileReader();
+                fileReader.onload = async function() {
+                    const typedarray = new Uint8Array(this.result);
+                    const pdf = await pdfjsLib.getDocument(typedarray).promise;
+                    const numPages = pdf.numPages;
+                    const scale = parseFloat(scaleSelect.value);
+
+                    for (let i = 1; i <= numPages; i++) {
+                        // 更新進度
+                        const percent = Math.round((i / numPages) * 100);
+                        progressBar.style.width = `${percent}%`;
+                        progressPercent.textContent = `${percent}%`;
+
+                        const page = await pdf.getPage(i);
+                        const viewport = page.getViewport({ scale: scale });
+                        
+                        const canvas = document.createElement('canvas');
+                        const context = canvas.getContext('2d');
+                        canvas.height = viewport.height;
+                        canvas.width = viewport.width;
+
+                        await page.render({
+                            canvasContext: context,
+                            viewport: viewport
+                        }).promise;
+
+                        const imageDataUrl = canvas.toDataURL('image/png');
+                        generatedImages.push({
+                            url: imageDataUrl,
+                            page: i
+                        });
+
+                        createImageCard(imageDataUrl, i);
+                    }
+
+                    showToast(`成功轉換 ${numPages} 頁！`, 'success');
+                    downloadAllBtn.classList.remove('hidden');
+                    convertBtn.disabled = false;
+                };
+                fileReader.readAsArrayBuffer(selectedFile);
+
+            } catch (error) {
+                console.error(error);
+                showToast('轉換過程中發生錯誤', 'error');
+                convertBtn.disabled = false;
+            }
+        });
+
+        function createImageCard(url, pageNum) {
+            const card = document.createElement('div');
+            card.className = 'image-card bg-white rounded-xl shadow-md overflow-hidden border border-slate-100';
+            card.innerHTML = `
+                <div class="relative group">
+                    <img src="${url}" class="w-full h-auto" alt="Page ${pageNum}">
+                    <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all flex items-center justify-center">
+                        <button onclick="downloadSingleImage('${url}', ${pageNum})" class="opacity-0 group-hover:opacity-100 bg-white text-slate-800 p-2 rounded-full shadow-lg hover:scale-110 transition-all">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="p-3 bg-slate-50 flex justify-between items-center">
+                    <span class="text-sm font-semibold text-slate-600">第 ${pageNum} 頁</span>
+                    <button onclick="downloadSingleImage('${url}', ${pageNum})" class="text-blue-600 hover:text-blue-800 text-sm font-medium">下載圖片</button>
+                </div>
+            `;
+            resultsGrid.appendChild(card);
+        }
+
+        // --- 下載邏輯 ---
+        window.downloadSingleImage = function(url, pageNum) {
+            const link = document.createElement('a');
+            const cleanName = selectedFile.name.replace(/\.[^/.]+$/, "");
+            link.href = url;
+            link.download = `${cleanName}_P${pageNum}.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        };
+
+        downloadAllBtn.addEventListener('click', () => {
+            generatedImages.forEach(img => {
+                downloadSingleImage(img.url, img.page);
+            });
+        });
+
+        // --- UI 回饋 ---
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const msgSpan = document.getElementById('toastMessage');
+            
+            msgSpan.textContent = message;
+            
+            // 根據類型變色
+            if(type === 'error') toast.className = toast.className.replace(/bg-slate-800|bg-emerald-600/, 'bg-red-600');
+            else if(type === 'success') toast.className = toast.className.replace(/bg-slate-800|bg-red-600/, 'bg-emerald-600');
+            else toast.className = toast.className.replace(/bg-red-600|bg-emerald-600/, 'bg-slate-800');
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
